@@ -143,70 +143,80 @@ elif option == "Dashbord of the data":
         df_g_clean["price_num"] = pd.to_numeric(
             df_g_clean["price"]
             .astype(str)
-            .str.replace("FCFA", "", case=False, regex=False)
-            .str.replace(" ", "", regex=False)
-            .str.replace("\u00a0", "", regex=False)
-            .str.replace(",", ".", regex=False),
+            .str.replace(r"[^\d]", "", regex=True),
             errors="coerce",
         )
+        df_g_clean.loc[df_g_clean["price_num"] <= 0, "price_num"] = pd.NA
 
     df_b_clean = df_books.copy()
     if not df_b_clean.empty and "price" in df_b_clean.columns:
         df_b_clean["price_num"] = pd.to_numeric(
             df_b_clean["price"]
             .astype(str)
-            .str.replace("£", "", regex=False)
-            .str.replace(" ", "", regex=False)
-            .str.replace(",", ".", regex=False),
+            .str.replace(r"[^\d.]", "", regex=True),
             errors="coerce",
         )
 
     with g1:
         if not df_g_clean.empty and "brand" in df_g_clean.columns:
+            brands_clean = df_g_clean["brand"].astype(str).str.strip()
+            top5_brands = brands_clean.value_counts().head(5)
             st.caption("Top marques — Gaaraas")
-            st.bar_chart(df_g_clean["brand"].value_counts().head(5))
+            st.bar_chart(top5_brands)
 
-        if (
-            not df_g_clean.empty
-            and "brand" in df_g_clean.columns
-            and "price_num" in df_g_clean.columns
-        ):
-            st.caption("Courbe du prix moyen par marque (Top 5) — Gaaraas")
-            prix_marque = (
-                df_g_clean.groupby("brand")["price_num"].mean().dropna().head(5)
-            )
-            st.line_chart(prix_marque)
+            if "price_num" in df_g_clean.columns:
+                df_brand_price = df_g_clean.assign(brand_clean=brands_clean).dropna(
+                    subset=["price_num"]
+                )
+                prix_marque = (
+                    df_brand_price[df_brand_price["brand_clean"].isin(top5_brands.index)]
+                    .groupby("brand_clean")["price_num"]
+                    .mean()
+                    .reindex(top5_brands.index)
+                    .dropna()
+                )
+                if not prix_marque.empty:
+                    st.caption("Courbe du prix moyen par marque (Top 5) — Gaaraas")
+                    st.line_chart(prix_marque)
 
     with g2:
         if not df_g_clean.empty and "speed" in df_g_clean.columns:
             st.caption("Répartition par boîte de vitesses — Gaaraas")
-            st.bar_chart(df_g_clean["speed"].value_counts())
+            st.bar_chart(df_g_clean["speed"].astype(str).str.strip().value_counts())
 
         if not df_g_clean.empty and "price_num" in df_g_clean.columns:
-            if "year" in df_g_clean.columns:
-                st.caption("Évolution du prix moyen par année — Gaaraas")
-                prix_year = (
-                    df_g_clean.groupby("year")["price_num"]
-                    .mean()
-                    .dropna()
-                    .sort_index()
+            col_annee_g = (
+                "year"
+                if "year" in df_g_clean.columns
+                else ("annee" if "annee" in df_g_clean.columns else None)
+            )
+            if col_annee_g:
+                df_year_price = df_g_clean.copy()
+                df_year_price["annee_num"] = pd.to_numeric(
+                    df_year_price[col_annee_g], errors="coerce"
                 )
-                st.line_chart(prix_year)
-            elif "annee" in df_g_clean.columns:
-                st.caption("Évolution du prix moyen par année — Gaaraas")
-                prix_annee = (
-                    df_g_clean.groupby("annee")["price_num"]
-                    .mean()
-                    .dropna()
-                    .sort_index()
-                )
-                st.line_chart(prix_annee)
+                df_year_price = df_year_price[
+                    (df_year_price["annee_num"] >= 1950)
+                    & (df_year_price["annee_num"] <= 2026)
+                ].dropna(subset=["annee_num", "price_num"])
+
+                if not df_year_price.empty:
+                    prix_year = (
+                        df_year_price.groupby("annee_num")["price_num"]
+                        .mean()
+                        .sort_index()
+                    )
+                    if not prix_year.empty:
+                        st.caption("Évolution du prix moyen par année — Gaaraas")
+                        st.line_chart(prix_year)
 
         if not df_b_clean.empty and "price_num" in df_b_clean.columns:
-            st.caption("Courbe de distribution des prix — Books")
-            st.line_chart(
+            prix_books_tries = (
                 df_b_clean["price_num"].dropna().sort_values().reset_index(drop=True)
             )
+            if not prix_books_tries.empty:
+                st.caption("Courbe de distribution des prix — Books")
+                st.line_chart(prix_books_tries)
 
     st.markdown("---")
     st.header("🌦️ Bulletins Climatiques PDF (Année & Mois)")
