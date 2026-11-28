@@ -1,0 +1,9 @@
+numpy
+scipy
+matplotlib
+seaborn
+pybase64
+pandas
+selenium
+altair>=5
+streamlit>=1.30.0
