@@ -134,44 +134,22 @@ elif option == "Download scraped data":
                 key="dl_g",
             )
 
-elif option == "Dashbord of the data":
+elif option in ("Dashbord of the data", "Dashboard of the data"):
     st.subheader("Dashboard des données nettoyées")
     g1, g2 = st.columns(2)
-
-    df_g_clean = df_gaaraas.copy()
-    if not df_g_clean.empty and "price" in df_g_clean.columns:
-        df_g_clean["price_num"] = pd.to_numeric(
-            df_g_clean["price"]
-            .astype(str)
-            .str.replace(r"[^\d]", "", regex=True),
-            errors="coerce",
-        )
-        df_g_clean.loc[df_g_clean["price_num"] <= 0, "price_num"] = pd.NA
-
-    df_b_clean = df_books.copy()
-    if not df_b_clean.empty and "price" in df_b_clean.columns:
-        df_b_clean["price_num"] = pd.to_numeric(
-            df_b_clean["price"]
-            .astype(str)
-            .str.replace(r"[^\d.]", "", regex=True),
-            errors="coerce",
-        )
-
+    
     with g1:
-        if not df_g_clean.empty and "brand" in df_g_clean.columns:
-            brands_clean = df_g_clean["brand"].astype(str).str.strip()
-            top5_brands = brands_clean.value_counts().head(5)
+        if not df_gaaraas.empty and "brand" in df_gaaraas.columns:
+            top5_brands = df_gaaraas["brand"].value_counts().head(5)
             st.caption("Top marques — Gaaraas")
             st.bar_chart(top5_brands)
 
-            if "price_num" in df_g_clean.columns:
-                df_brand_price = df_g_clean.assign(brand_clean=brands_clean).dropna(
-                    subset=["price_num"]
-                )
+            if "price" in df_gaaraas.columns:
                 prix_marque = (
-                    df_brand_price[df_brand_price["brand_clean"].isin(top5_brands.index)]
-                    .groupby("brand_clean")["price_num"]
+                    df_gaaraas.dropna(subset=["brand", "price"])
+                    .groupby("brand")["price"]
                     .mean()
+                    .loc[lambda s: s.index.isin(top5_brands.index)]
                     .reindex(top5_brands.index)
                     .dropna()
                 )
@@ -179,40 +157,40 @@ elif option == "Dashbord of the data":
                     st.caption("Courbe du prix moyen par marque (Top 5) — Gaaraas")
                     st.line_chart(prix_marque)
 
-    with g2:
-        if not df_g_clean.empty and "speed" in df_g_clean.columns:
-            st.caption("Répartition par boîte de vitesses — Gaaraas")
-            st.bar_chart(df_g_clean["speed"].astype(str).str.strip().value_counts())
+        if not df_books.empty and "rating" in df_books.columns:
+            ratings_counts = df_books["rating"].dropna().value_counts().sort_index()
+            if not ratings_counts.empty:
+                st.caption("Répartition des livres par note (rating) — Books")
+                st.bar_chart(ratings_counts)
 
-        if not df_g_clean.empty and "price_num" in df_g_clean.columns:
+    with g2:
+        if not df_gaaraas.empty and "speed" in df_gaaraas.columns:
+            speeds_counts = df_gaaraas["speed"].dropna().value_counts()
+            if not speeds_counts.empty:
+                st.caption("Répartition par boîte de vitesses — Gaaraas")
+                st.bar_chart(speeds_counts)
+
+        if not df_gaaraas.empty and "price" in df_gaaraas.columns:
             col_annee_g = (
                 "year"
-                if "year" in df_g_clean.columns
-                else ("annee" if "annee" in df_g_clean.columns else None)
+                if "year" in df_gaaraas.columns
+                else ("annee" if "annee" in df_gaaraas.columns else None)
             )
             if col_annee_g:
-                df_year_price = df_g_clean.copy()
-                df_year_price["annee_num"] = pd.to_numeric(
-                    df_year_price[col_annee_g], errors="coerce"
+                prix_year = (
+                    df_gaaraas.dropna(subset=[col_annee_g, "price"])
+                    .groupby(col_annee_g)["price"]
+                    .mean()
+                    .dropna()
+                    .sort_index()
                 )
-                df_year_price = df_year_price[
-                    (df_year_price["annee_num"] >= 1950)
-                    & (df_year_price["annee_num"] <= 2026)
-                ].dropna(subset=["annee_num", "price_num"])
+                if not prix_year.empty:
+                    st.caption("Évolution du prix moyen par année — Gaaraas")
+                    st.line_chart(prix_year)
 
-                if not df_year_price.empty:
-                    prix_year = (
-                        df_year_price.groupby("annee_num")["price_num"]
-                        .mean()
-                        .sort_index()
-                    )
-                    if not prix_year.empty:
-                        st.caption("Évolution du prix moyen par année — Gaaraas")
-                        st.line_chart(prix_year)
-
-        if not df_b_clean.empty and "price_num" in df_b_clean.columns:
+        if not df_books.empty and "price" in df_books.columns:
             prix_books_tries = (
-                df_b_clean["price_num"].dropna().sort_values().reset_index(drop=True)
+                df_books["price"].dropna().sort_values().reset_index(drop=True)
             )
             if not prix_books_tries.empty:
                 st.caption("Courbe de distribution des prix — Books")
@@ -223,9 +201,6 @@ elif option == "Dashbord of the data":
 
     if not df_bulletins.empty:
         df_b = df_bulletins.copy()
-        for col in ["tmax_maxmax", "tmax_minmax", "tmin_maxmin", "tmin_minmin"]:
-            if col in df_b.columns:
-                df_b[col] = pd.to_numeric(df_b[col], errors="coerce")
 
         col_btn1, col_btn2, col_btn3 = st.columns(3)
         with col_btn1:
@@ -274,13 +249,12 @@ elif option == "Dashbord of the data":
         afficher_bloc_dataframe(df_b, "Bulletins data (SQLite)", "btn_load_bulletins")
     else:
         st.warning("Aucune donnée trouvée dans Bulletins_table.")
-
 elif option == "Evaluate the App":
     st.markdown(
         "<h2 style='text-align:center;'>Give your Feedback</h2>", unsafe_allow_html=True
     )
-    KOBO_URL = "https://ee.kobotoolbox.org/"
-    GFORM_URL = "https://docs.google.com/forms/"
+    KOBO_URL = "https://ee.kobotoolbox.org/x/kF3kio4Q"
+    GFORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSdWvcyYBkDKqoUAI_Dun1wznooi5rKd7X4k8vwC8X9mwB0-RA/viewform?usp=header"
 
     b_left, b_right = st.columns(2)
     with b_left:
