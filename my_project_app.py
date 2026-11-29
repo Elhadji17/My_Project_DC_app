@@ -63,7 +63,7 @@ option = st.sidebar.selectbox(
     [
         "Scrape data (Selenium)",
         "Download scraped data",
-        "Dashbord of the data",
+        "Dashboard of the data",
         "Evaluate the App",
     ],
 )
@@ -91,6 +91,7 @@ if option == "Scrape data (Selenium)":
             try:
                 with st.spinner(f"Scraping Books sur {pages_index} page(s)..."):
                     df_res_b = scraper_books(nb_pages=pages_index)
+                df_books = charger_sql(["Books.db", "database/Books.db"], "Books_table")
                 st.success(f"Books mis à jour : {len(df_res_b)} lignes dans SQLite.")
                 if not df_res_b.empty:
                     st.dataframe(df_res_b, use_container_width=True)
@@ -103,6 +104,7 @@ if option == "Scrape data (Selenium)":
             try:
                 with st.spinner(f"Scraping Gaaraas sur {pages_index} page(s)..."):
                     df_res_g = scraper_gaaraas(nb_pages=pages_index)
+                df_gaaraas = charger_sql(["Gaaraas.db", "database/Gaaraas.db"], "Gaaraas_table")
                 st.success(f"Gaaraas mis à jour : {len(df_res_g)} lignes dans SQLite.")
                 if not df_res_g.empty:
                     st.dataframe(df_res_g, use_container_width=True)
@@ -137,7 +139,7 @@ elif option == "Download scraped data":
 elif option in ("Dashbord of the data", "Dashboard of the data"):
     st.subheader("Dashboard des données nettoyées")
     g1, g2 = st.columns(2)
-    
+
     with g1:
         if not df_gaaraas.empty and "brand" in df_gaaraas.columns:
             top5_brands = df_gaaraas["brand"].value_counts().head(5)
@@ -146,29 +148,22 @@ elif option in ("Dashbord of the data", "Dashboard of the data"):
 
             if "price" in df_gaaraas.columns:
                 prix_marque = (
-                    df_gaaraas.dropna(subset=["brand", "price"])
+                    df_gaaraas[df_gaaraas["brand"].isin(top5_brands.index)]
                     .groupby("brand")["price"]
                     .mean()
-                    .loc[lambda s: s.index.isin(top5_brands.index)]
                     .reindex(top5_brands.index)
-                    .dropna()
                 )
-                if not prix_marque.empty:
-                    st.caption("Courbe du prix moyen par marque (Top 5) — Gaaraas")
-                    st.line_chart(prix_marque)
+                st.caption("Courbe du prix moyen par marque (Top 5) — Gaaraas")
+                st.line_chart(prix_marque)
 
         if not df_books.empty and "rating" in df_books.columns:
-            ratings_counts = df_books["rating"].dropna().value_counts().sort_index()
-            if not ratings_counts.empty:
-                st.caption("Répartition des livres par note (rating) — Books")
-                st.bar_chart(ratings_counts)
+            st.caption("Répartition des livres par note (rating) — Books")
+            st.bar_chart(df_books["rating"].value_counts().sort_index())
 
     with g2:
         if not df_gaaraas.empty and "speed" in df_gaaraas.columns:
-            speeds_counts = df_gaaraas["speed"].dropna().value_counts()
-            if not speeds_counts.empty:
-                st.caption("Répartition par boîte de vitesses — Gaaraas")
-                st.bar_chart(speeds_counts)
+            st.caption("Répartition par boîte de vitesses — Gaaraas")
+            st.bar_chart(df_gaaraas["speed"].value_counts())
 
         if not df_gaaraas.empty and "price" in df_gaaraas.columns:
             col_annee_g = (
@@ -178,29 +173,22 @@ elif option in ("Dashbord of the data", "Dashboard of the data"):
             )
             if col_annee_g:
                 prix_year = (
-                    df_gaaraas.dropna(subset=[col_annee_g, "price"])
-                    .groupby(col_annee_g)["price"]
+                    df_gaaraas.groupby(col_annee_g)["price"]
                     .mean()
-                    .dropna()
                     .sort_index()
                 )
-                if not prix_year.empty:
-                    st.caption("Évolution du prix moyen par année — Gaaraas")
-                    st.line_chart(prix_year)
+                st.caption("Évolution du prix moyen par année — Gaaraas")
+                st.line_chart(prix_year)
 
         if not df_books.empty and "price" in df_books.columns:
-            prix_books_tries = (
-                df_books["price"].dropna().sort_values().reset_index(drop=True)
-            )
-            if not prix_books_tries.empty:
-                st.caption("Courbe de distribution des prix — Books")
-                st.line_chart(prix_books_tries)
+            st.caption("Courbe de distribution des prix — Books")
+            st.line_chart(df_books["price"].sort_values().reset_index(drop=True))
 
     st.markdown("---")
     st.header("🌦️ Bulletins Climatiques PDF (Année & Mois)")
 
     if not df_bulletins.empty:
-        df_b = df_bulletins.copy()
+        df_b = df_bulletins
 
         col_btn1, col_btn2, col_btn3 = st.columns(3)
         with col_btn1:
@@ -217,10 +205,8 @@ elif option in ("Dashbord of the data", "Dashboard of the data"):
         if annee_choisie != "Toutes" and "annee" in df_b.columns:
             df_b = df_b[df_b["annee"] == annee_choisie]
 
-        if "mois" in df_b.columns and not df_b["mois"].dropna().empty:
-            mois_dispos = ["Tous"] + sorted(
-                df_b["mois"].dropna().astype(str).unique().tolist()
-            )
+        if "mois" in df_b.columns:
+            mois_dispos = ["Tous"] + sorted(df_b["mois"].astype(str).unique().tolist())
             mois_choisi = st.selectbox("Filtrer par mois", mois_dispos, key="select_mois_b")
             if mois_choisi != "Tous":
                 df_b = df_b[df_b["mois"].astype(str) == mois_choisi]
@@ -233,22 +219,21 @@ elif option in ("Dashbord of the data", "Dashboard of the data"):
         vars_meteo = [
             c
             for c in ["tmax_maxmax", "tmax_minmax", "tmin_maxmin", "tmin_minmin"]
-            if c in df_b.columns and df_b[c].notna().any()
+            if c in df_b.columns
         ]
 
         if "mois" in df_b.columns and vars_meteo and not df_b.empty:
             st.subheader("Évolution des températures moyennes par mois")
-            par_mois = df_b.groupby("mois")[vars_meteo].mean().dropna(how="all")
-            st.line_chart(par_mois)
+            st.line_chart(df_b.groupby("mois")[vars_meteo].mean())
 
         if "annee" in df_b.columns and vars_meteo and not df_b.empty:
             st.subheader("Moyennes annuelles des températures (Bulletins PDF)")
-            par_annee = df_b.groupby("annee")[vars_meteo].mean().dropna(how="all")
-            st.bar_chart(par_annee)
+            st.bar_chart(df_b.groupby("annee")[vars_meteo].mean())
 
         afficher_bloc_dataframe(df_b, "Bulletins data (SQLite)", "btn_load_bulletins")
     else:
         st.warning("Aucune donnée trouvée dans Bulletins_table.")
+
 elif option == "Evaluate the App":
     st.markdown(
         "<h2 style='text-align:center;'>Give your Feedback</h2>", unsafe_allow_html=True
